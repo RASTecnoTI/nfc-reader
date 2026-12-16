@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "tags")
 data class TagRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String = "",
     val uid: String,
     val techList: String,
     val type: String,
@@ -31,6 +32,9 @@ interface TagDao {
     @Insert
     suspend fun insert(record: TagRecord): Long
 
+    @Query("UPDATE tags SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
     @Delete
     suspend fun delete(record: TagRecord)
 
@@ -38,7 +42,7 @@ interface TagDao {
     suspend fun clear()
 }
 
-@Database(entities = [TagRecord::class], version = 1, exportSchema = false)
+@Database(entities = [TagRecord::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
 
@@ -52,7 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "nfc-reader.db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
             }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.nfcreader
 
+import android.content.Intent
 import android.nfc.NfcAdapter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,15 +62,17 @@ class MainActivity : ComponentActivity() {
                         lastScan = lastScan,
                         nfcAvailable = nfcAdapter != null,
                         saved = tags,
-                        onSave = {
+                        onSave = { name ->
                             lastScan?.let {
-                                viewModel.save(it)
+                                viewModel.save(it, name)
                                 lastScan = null
                                 statusMessage = "Leitura salva. Aproxime outra tag."
                             }
                         },
+                        onRename = viewModel::rename,
                         onClear = viewModel::clear,
-                        onDelete = viewModel::delete
+                        onDelete = viewModel::delete,
+                        onExport = { shareText(viewModel.exportJson()) }
                     )
                 }
             }
@@ -97,6 +103,15 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         nfcAdapter?.disableReaderMode(this)
     }
+
+    private fun shareText(text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Leituras NFC")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(intent, "Exportar leituras"))
+    }
 }
 
 @Composable
@@ -105,10 +120,14 @@ fun MainScreen(
     lastScan: NfcParser.ParsedTag?,
     nfcAvailable: Boolean,
     saved: List<TagRecord>,
-    onSave: () -> Unit,
+    onSave: (String) -> Unit,
+    onRename: (TagRecord, String) -> Unit,
     onClear: () -> Unit,
-    onDelete: (TagRecord) -> Unit
+    onDelete: (TagRecord) -> Unit,
+    onExport: () -> Unit
 ) {
+    var nameInput by remember { mutableStateOf("") }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -135,7 +154,18 @@ fun MainScreen(
                     Spacer(Modifier.height(8.dp))
                     TagDetails(lastScan)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = onSave) { Text("Salvar esta leitura") }
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Nome do cartão (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        onSave(nameInput)
+                        nameInput = ""
+                    }) { Text("Salvar esta leitura") }
                 }
             }
         }
@@ -147,12 +177,13 @@ fun MainScreen(
                 modifier = Modifier.weight(1f)
             )
             if (saved.isNotEmpty()) {
+                OutlinedButton(onClick = onExport) { Text("Exportar") }
                 TextButton(onClick = onClear) { Text("Limpar tudo") }
             }
         }
 
         LazyColumn(Modifier.fillMaxSize()) {
-            items(saved) { record -> SavedItem(record, onDelete) }
+            items(saved) { record -> SavedItem(record, onRename, onDelete) }
         }
     }
 }
@@ -169,14 +200,27 @@ private fun TagDetails(tag: NfcParser.ParsedTag) {
 }
 
 @Composable
-private fun SavedItem(record: TagRecord, onDelete: (TagRecord) -> Unit) {
+private fun SavedItem(
+    record: TagRecord,
+    onRename: (TagRecord, String) -> Unit,
+    onDelete: (TagRecord) -> Unit
+) {
     val fmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()) }
+    var showRename by remember { mutableStateOf(false) }
+
     OutlinedCard(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
     ) {
         Column(Modifier.padding(12.dp)) {
+            if (record.name.isNotBlank()) {
+                Text(
+                    record.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     record.uid,
@@ -184,6 +228,7 @@ private fun SavedItem(record: TagRecord, onDelete: (TagRecord) -> Unit) {
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = { showRename = true }) { Text("Renomear") }
                 TextButton(onClick = { onDelete(record) }) { Text("Excluir") }
             }
             Text(fmt.format(Date(record.timestamp)), style = MaterialTheme.typography.labelSmall)
@@ -194,6 +239,31 @@ private fun SavedItem(record: TagRecord, onDelete: (TagRecord) -> Unit) {
                 Text(record.content, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+
+    if (showRename) {
+        var text by remember { mutableStateOf(record.name) }
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("Nome do cartão") },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Nome") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRename(record, text)
+                    showRename = false
+                }) { Text("Salvar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text("Cancelar") }
+            }
+        )
     }
 }
 
